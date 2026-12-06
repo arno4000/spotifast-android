@@ -1,6 +1,7 @@
 package rocks.spotifast.android
 
 import android.content.Context
+import android.net.wifi.WifiManager
 import android.net.LocalSocket
 import android.os.Process
 import android.system.Os
@@ -55,6 +56,12 @@ object SoloistHost {
             prepareFiles(app)
             sink = AudioSink(AUDIO_SOCKET).also { it.start() }
             resolver = ResolverServer(RESOLVER_SOCKET).also { it.start() }
+            // Spotify apps find Soloist over mDNS, and many phones drop the multicast queries
+            // before they reach an app that holds no multicast lock: Soloist never answers and
+            // never appears in Spotify's device list.
+            (app.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+                .createMulticastLock("spotifast-soloist")
+                .apply { setReferenceCounted(false); acquire() }
             started = true
         } catch (e: Exception) {
             // Without it only soloist is lost, not the UI.
