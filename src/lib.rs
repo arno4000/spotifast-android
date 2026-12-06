@@ -1,6 +1,13 @@
 //! Spotifast's internals, exposed so diagnostics and tests can reach them.
 
 pub mod account_cache;
+#[cfg(target_os = "android")]
+pub mod android;
+// Android has no executable of its own: the activity loads this library and
+// runs the desktop command's entry point from `android::android_main`. The
+// alias lets that file name this crate the way the binary does.
+#[cfg(target_os = "android")]
+extern crate self as spotifast;
 pub mod api;
 pub mod app;
 #[cfg(target_os = "linux")]
@@ -15,6 +22,9 @@ pub mod credentials;
 pub mod demo;
 pub mod device_history;
 pub mod emoji;
+#[cfg(target_os = "android")]
+#[path = "entrypoint.rs"]
+mod entrypoint;
 pub mod eq;
 pub mod history;
 pub mod http;

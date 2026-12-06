@@ -5,7 +5,7 @@ use fastframe_shell::window::Geometry;
 
 /// A fast, native Spotify client.
 #[derive(Debug, Parser)]
-#[command(name = env!("CARGO_BIN_NAME"), version, about)]
+#[command(name = env!("CARGO_PKG_NAME"), version, about)]
 struct Cli {
     /// A command for the running instance; without one, the app starts.
     #[command(subcommand)]
@@ -651,6 +651,7 @@ pub(crate) fn run() -> eframe::Result<()> {
         let creator_shot = shot.clone();
         let mini = lease.peek(MiniWindow::wanted);
         let geometry = lease.peek(main_geometry);
+        #[cfg(not(target_os = "android"))]
         let locale = lease.peek(|app| app.locale);
         #[cfg(feature = "demo")]
         let options = {
@@ -678,7 +679,7 @@ pub(crate) fn run() -> eframe::Result<()> {
         // fastframe-graphics says why in a native dialog rather than letting
         // the app quit without a word.
         let mut options = Some(options);
-        let mut creator: Option<eframe::AppCreator<'_>> = Some(Box::new(move |cc| {
+        let make = move |cc: &eframe::CreationContext<'_>| -> Result<Shell, Box<dyn std::error::Error + Send + Sync>> {
             if let Some(gl) = &cc.gl {
                 use eframe::glow::HasContext;
                 // eframe has made this window's GL context current
@@ -744,7 +745,7 @@ pub(crate) fn run() -> eframe::Result<()> {
                 }
                 toolbar
             };
-            Ok(Box::new(Shell {
+            Ok(Shell {
                 app,
                 recovery_checked: false,
                 #[cfg(windows)]
@@ -755,8 +756,19 @@ pub(crate) fn run() -> eframe::Result<()> {
                 drag: demo_drag,
                 stalls: fastframe_shell::StallWatch::default(),
                 screen_asked: None,
-            }))
-        }));
+            })
+        };
+        // The activity's window keeps the app ticking while it has no
+        // surface (`src/android/window.rs`).
+        #[cfg(target_os = "android")]
+        return spotifast::android::window::run(
+            options.take().expect("one try opens the window"),
+            make,
+        );
+        #[cfg(not(target_os = "android"))]
+        let mut creator: Option<eframe::AppCreator<'_>> =
+            Some(Box::new(move |cc| Ok(Box::new(make(cc)?))));
+        #[cfg(not(target_os = "android"))]
         fastframe_graphics::Graphics::new("Spotifast")
             .help(spotifast::window::DOWNLOAD_PAGE)
             .dialog(move |trouble| spotifast::window::no_window_dialog(locale, trouble))
@@ -970,6 +982,8 @@ fn native_options(
         viewport,
         persist_window,
         persistence_path,
+        #[cfg(target_os = "android")]
+        android_app: spotifast::android::app(),
         ..Default::default()
     }
 }
@@ -1464,6 +1478,14 @@ impl Shell {
 
     fn draw(&mut self, ui: &mut egui::Ui) {
         let app = &mut *self.app;
+        // Edge to edge: the root Ui spans the screen, the app stays inside
+        // the safe area (system bars, cutout, keyboard).
+        #[cfg(target_os = "android")]
+        let ui = {
+            let screen = ui.ctx().viewport_rect();
+            ui.painter().rect_filled(screen, 0.0, app.palette.window);
+            &mut ui.new_child(egui::UiBuilder::new().max_rect(ui.ctx().content_rect()))
+        };
         app.frame_ui(ui);
         if let Some(receipt) = app.update_receipt.take() {
             std::thread::spawn(move || {
@@ -1584,12 +1606,31 @@ impl Shell {
     }
 }
 
+/// While the activity has no surface, the app runs the tick the desktop runs
+/// in the tray, as often as it does there.
+#[cfg(target_os = "android")]
+impl spotifast::android::window::Background for Shell {
+    fn background(&mut self, ctx: &egui::Context) -> Option<std::time::Duration> {
+        use fastframe_shell::{HEADLESS_TICK, Headless, Resident as _};
+        match self.app.headless_frame(ctx) {
+            Headless::Wait | Headless::Show => Some(HEADLESS_TICK),
+            Headless::WaitFor(wait) => Some(wait),
+            Headless::Quit => None,
+        }
+    }
+}
+
 impl eframe::App for Shell {
     /// egui's memory stays out of every profile: its options carry a zoom,
     /// which would be restored over the app's own (settings.zoom) and would
     /// scale the remembered window geometry the new window opens with.
     fn persist_egui_memory(&self) -> bool {
         false
+    }
+
+    #[cfg(target_os = "android")]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        spotifast::android::host::frame(&mut self.app, ctx, raw_input);
     }
 
     #[cfg(feature = "demo")]

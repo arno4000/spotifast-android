@@ -25,9 +25,13 @@ use crate::settings::{CachedRootlist, SessionState, Settings, ThemeChoice};
 use crate::single_instance::ControlCommand;
 use crate::theme::{self, Palette};
 use crate::util;
+#[cfg(target_os = "android")]
+use crate::android::now_playing::NowPlaying as MediaControls;
+#[cfg(not(target_os = "android"))]
+use fastframe_now_playing::NowPlaying as MediaControls;
 use fastframe_now_playing::{
-    Command as MediaCommand, NowPlaying as MediaControls, Playback as MediaPlayback,
-    Repeat as MediaRepeat, State as MediaState, Track as MediaTrack,
+    Command as MediaCommand, Playback as MediaPlayback, Repeat as MediaRepeat,
+    State as MediaState, Track as MediaTrack,
 };
 
 const REMOTE_POLL_ACTIVE: Duration = Duration::from_secs(4);
@@ -743,6 +747,9 @@ pub struct App {
     /// Friend activity takes the right panel's place, so at most one of the
     /// Queue, Lyrics and Friend activity is open.
     pub show_friends_panel: bool,
+    /// Whether the sidebar is open over the page, as a drawer, in a window
+    /// too narrow to keep it beside the page (`ui::narrow`).
+    pub sidebar_drawer: bool,
     /// What friends last played. A refresh keeps the last answer on screen.
     pub friends: Loadable<Vec<crate::session_reads::FriendActivity>>,
     friends_in_flight: bool,
@@ -1500,6 +1507,7 @@ impl App {
             show_queue_panel: session.queue_open.unwrap_or(false),
             show_lyrics_panel: false,
             show_friends_panel: false,
+            sidebar_drawer: false,
             friends: Loadable::NotLoaded,
             friends_in_flight: false,
             friends_fetched_at: None,
@@ -13116,7 +13124,17 @@ impl App {
             self.clear_play_pending();
         }
         match action {
-            Action::Open(page) => self.open(page),
+            Action::Open(page) => {
+                // In a narrow window the drawer and the panels cover the
+                // page, so they step aside for the page being opened.
+                if crate::ui::narrow(ctx) {
+                    self.sidebar_drawer = false;
+                    self.show_queue_panel = false;
+                    self.show_lyrics_panel = false;
+                    self.show_friends_panel = false;
+                }
+                self.open(page);
+            }
             Action::OpenSongRadio { uri, track } => self.open_song_radio(&uri, &track),
             Action::PrepareTint(url) => {
                 if self.settings.accent_from_art {
@@ -13953,6 +13971,11 @@ impl App {
                 self.show_friends_panel = false;
                 self.history = vec![Page::Home];
                 self.history_index = 0;
+            }
+            // A narrow window keeps the sidebar as a drawer over the page,
+            // which opens and closes without changing the saved choice.
+            Action::ToggleSidebar if crate::ui::narrow(ctx) => {
+                self.sidebar_drawer = !self.sidebar_drawer;
             }
             Action::ToggleSidebar => {
                 self.settings.sidebar_visible = !self.settings.sidebar_visible;

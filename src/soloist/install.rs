@@ -17,7 +17,8 @@ pub const DAY: u64 = 86_400;
 pub fn artifact(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
         ("linux", "x86_64") => Some("soloist_release_x86_64.tar.gz"),
-        ("linux", "aarch64") => Some("soloist_release_arm64.tar.gz"),
+        // Android runs the Linux build under the glibc loader it ships.
+        ("linux" | "android", "aarch64") => Some("soloist_release_arm64.tar.gz"),
         ("linux", "arm") => Some("soloist_release_arm32.tar.gz"),
         ("macos", "aarch64") => Some("soloist_release_osx_arm64.tar.gz"),
         ("windows", "x86_64") => Some("soloist_release_windows_x86_64.zip"),
@@ -177,6 +178,16 @@ pub async fn record(root: &Path, trial: &Trial) -> Result<()> {
     tokio::task::spawn_blocking(move || fastframe_file::write_private(&path, bytes)).await??;
     Ok(())
 }
+
+/// The command that runs a Soloist executable: itself, except on Android,
+/// where Spotify's glibc build needs the loader the app ships.
+pub fn command(program: &Path) -> tokio::process::Command {
+    #[cfg(target_os = "android")]
+    return super::android::command(program);
+    #[cfg(not(target_os = "android"))]
+    tokio::process::Command::new(program)
+}
+
 fn executable() -> &'static str {
     if cfg!(windows) {
         "soloist.exe"
@@ -477,7 +488,7 @@ pub async fn download(
         return Err(error);
     }
     let result = async {
-        let mut command = tokio::process::Command::new(stage.join(executable()));
+        let mut command = command(&stage.join(executable()));
         command.arg("--version").kill_on_drop(true);
         #[cfg(windows)] command.creation_flags(0x08000000);
         let output = tokio::time::timeout(Duration::from_secs(10), command.output()).await??;
@@ -551,6 +562,8 @@ mod tests {
         for arch in ["arm", "aarch64", "x86_64"] {
             assert!(artifact("linux", arch).is_some());
         }
+        assert_eq!(artifact("android", "aarch64"), artifact("linux", "aarch64"));
+        assert!(artifact("android", "x86_64").is_none());
         let at = 1_800_000_000;
         assert!(parse_version(&format!("soloist 1.3 build {} (date)", at - 89 * DAY), at).is_ok());
         assert!(parse_version(&format!("soloist 1.3 build {} (date)", at - 90 * DAY), at).is_err());

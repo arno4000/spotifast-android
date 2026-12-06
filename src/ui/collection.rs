@@ -103,12 +103,16 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
         .thumbnail
         .and_then(|uri| app.softened_covers.texture(ui.ctx(), &art, uri));
     ui.add_space(12.0);
+    // A narrow window puts the words under the cover rather than beside it.
+    let narrow = super::narrow(ui.ctx());
     let cover_size = if ui.available_width() > 720.0 {
         HERO_ART
+    } else if narrow {
+        200.0
     } else {
         160.0
     };
-    ui.horizontal(|ui| {
+    let body = |ui: &mut egui::Ui| {
         ui.spacing_mut().item_spacing.x = 24.0;
         // Clicking the cover shows it enlarged (#586).
         let enlarged = hero.images.enlarged.filter(|_| !hero.liked);
@@ -224,7 +228,12 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
                 }
             });
         });
-    });
+    };
+    if narrow {
+        ui.vertical(body);
+    } else {
+        ui.horizontal(body);
+    }
     ui.add_space(20.0);
 }
 
@@ -262,7 +271,13 @@ fn hero_description(app: &mut App, ui: &mut egui::Ui, palette: &Palette, html: &
             .selectable(false)
             .sense(Sense::click()),
     );
-    let Some(pointer) = response.hover_pos() else {
+    // A finger's tap leaves no hover on the frame it lifts.
+    let Some(pointer) = response.hover_pos().or_else(|| {
+        response
+            .clicked()
+            .then(|| response.interact_pointer_pos())
+            .flatten()
+    }) else {
         return;
     };
     // The character under the pointer, not the nearest gap between two.
@@ -886,10 +901,7 @@ fn table_contents(app: &mut App, ui: &mut egui::Ui, table: Table<'_>) {
         if !ui.rect_contains_pointer(ui.clip_rect()) {
             return None;
         }
-        let pos = ui
-            .ctx()
-            .pointer_latest_pos()
-            .filter(|pos| ui.clip_rect().contains(*pos))?;
+        let pos = super::touch::drop_pos(ui.ctx()).filter(|pos| ui.clip_rect().contains(*pos))?;
         let row = (pos.y - list_top) / row_height;
         // The blank space after the final row accepts an append, including
         // the empty-playlist state, where there is no existing row to hit.

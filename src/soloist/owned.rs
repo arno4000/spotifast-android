@@ -6,7 +6,7 @@
 //! running as an orphan that held its data directory's lock. Each platform
 //! ties the child to this process in the kernel instead:
 //!
-//! - Linux: the child asks for SIGKILL when its parent dies
+//! - Linux and Android: the child asks for SIGKILL when its parent dies
 //!   (`PR_SET_PDEATHSIG`), from one thread that lives as long as the process.
 //! - Windows: the child joins a job object that kills its processes when
 //!   Spotifast's handle to it closes, which the system does however the
@@ -36,7 +36,7 @@ impl Bond {
 /// When the platform's tie cannot be made after the child started, the
 /// child still runs and only that is logged.
 pub async fn spawn(mut command: Command) -> io::Result<(Child, Bond)> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         die_with_parent(&mut command);
         Ok((spawner::spawn(command).await?, Bond {}))
@@ -65,7 +65,12 @@ pub async fn spawn(mut command: Command) -> io::Result<(Child, Bond)> {
             .flatten();
         Ok((child, Bond { _watcher: watcher }))
     }
-    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "android",
+        windows,
+        target_os = "macos"
+    )))]
     {
         Ok((command.spawn()?, Bond {}))
     }
@@ -75,7 +80,7 @@ pub async fn spawn(mut command: Command) -> io::Result<(Child, Bond)> {
 /// process dying only if that thread lives as long as the process: see
 /// `spawner`. SIGKILL rather than SIGTERM, as a normal stop sends it too
 /// (`Child::kill`), and nothing is left to wait for a slower exit.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn die_with_parent(command: &mut Command) {
     let parent = libc::pid_t::try_from(std::process::id()).unwrap_or(0);
     // SAFETY: runs in the forked child before exec, and only calls the
@@ -113,7 +118,7 @@ fn die_with_parent(command: &mut Command) {
 /// then becomes one of those. A child forked there would be killed while
 /// Spotifast still ran. This thread waits on a queue held in a static, so it
 /// lasts until the process ends, and only then is the child told.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod spawner {
     use std::{io, sync::Mutex, sync::mpsc};
     use tokio::process::{Child, Command};

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Face gradient of packaging/icons/spotifast.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="128"
+    android:viewportHeight="128">
+    <path android:pathData="M0,0h128v128h-128z">
+        <aapt:attr name="android:fillColor" xmlns:aapt="http://schemas.android.com/aapt">
+            <gradient
+                android:type="linear"
+                android:startX="0" android:startY="0"
+                android:endX="0" android:endY="128">
+                <item android:color="#5CF095" android:offset="0" />
+                <item android:color="#1ED760" android:offset="0.55" />
+                <item android:color="#15B650" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

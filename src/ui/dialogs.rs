@@ -170,6 +170,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     crate::autoscroll::show(
                         ui,
                         egui::ScrollArea::vertical()
+.scroll_source(super::touch::scroll_source(ui.ctx()))
                         .max_height(room.max(120.0))
                         .auto_shrink([false, true]),
                         egui::Vec2b::new(false, true),
@@ -461,6 +462,7 @@ fn edit_playlist(app: &mut App, ui: &mut egui::Ui) {
     );
     ui.add_space(12.0);
     egui::ScrollArea::vertical()
+        .scroll_source(super::touch::scroll_source(ui.ctx()))
         .max_height((ui.ctx().content_rect().height() - 210.0).max(100.0))
         .show(ui, |ui| {
             ui.horizontal(|ui| {

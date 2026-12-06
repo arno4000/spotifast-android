@@ -22,14 +22,14 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
     let fit = super::yielding_panel(
-        ui.ctx(),
+        ui,
         "friends-panel",
         theme::SIDE_PANEL_MIN_WIDTH..=560.0,
         app.settings.queue_width,
-        ui.available_width() - super::topbar::least_width(ui.ctx()),
+        0.0,
     );
     let panel = egui::Panel::right("friends-panel")
-        .resizable(true)
+        .resizable(fit.resizable)
         .default_size(app.settings.queue_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
@@ -72,6 +72,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         }
         ui.add_space(12.0);
         egui::ScrollArea::vertical()
+            .scroll_source(super::touch::scroll_source(ui.ctx()))
             .id_salt("friends-panel-scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| contents(app, ui));

@@ -343,6 +343,7 @@ fn output_picker(app: &mut App, ui: &mut egui::Ui) {
             // what last frame's popup left below it.
             let height = (choices.len() as f32 * 34.0).min(204.0);
             egui::ScrollArea::vertical()
+                .scroll_source(super::touch::scroll_source(ui.ctx()))
                 .id_salt("audio-outputs")
                 .max_height(height)
                 .min_scrolled_height(height)
@@ -500,6 +501,7 @@ pub fn popup(app: &mut App, ctx: &egui::Context) {
                 crate::autoscroll::show(
                     ui,
                     egui::ScrollArea::vertical()
+.scroll_source(super::touch::scroll_source(ui.ctx()))
                         .id_salt("connect-device-list")
                         // Grow past the Area's remembered height when discovery
                         // adds devices. Short lists still shrink to their contents.

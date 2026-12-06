@@ -125,14 +125,14 @@ fn scaled(galley: std::sync::Arc<egui::Galley>, scale: f32) -> std::sync::Arc<eg
 pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let fit = super::yielding_panel(
-        ui.ctx(),
+        ui,
         "lyrics-panel",
         theme::SIDE_PANEL_MIN_WIDTH..=640.0,
         app.settings.lyrics_width,
-        ui.available_width() - super::topbar::least_width(ui.ctx()),
+        0.0,
     );
     let panel = egui::Panel::right("lyrics-panel")
-        .resizable(true)
+        .resizable(fit.resizable)
         .default_size(app.settings.lyrics_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
@@ -301,6 +301,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
     let scroll = crate::autoscroll::show(
         ui,
         egui::ScrollArea::vertical()
+            .scroll_source(super::touch::scroll_source(ui.ctx()))
             .id_salt("lyrics-scroll")
             .auto_shrink([false, false]),
         egui::Vec2b::new(false, true),
@@ -1039,6 +1040,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
         });
     ui.spacing_mut().scroll.fade.strength = 0.0;
     egui::ScrollArea::vertical()
+        .scroll_source(super::touch::scroll_source(ui.ctx()))
         .id_salt(("fullscreen-lyrics-scroll", &now.uri))
         .auto_shrink([false, false])
         .show(ui, |ui| {

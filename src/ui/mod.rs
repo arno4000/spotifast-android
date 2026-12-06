@@ -24,6 +24,7 @@ pub mod sidebar;
 pub mod skin_cards;
 mod soloist;
 pub mod topbar;
+pub(crate) mod touch;
 mod update;
 pub mod widgets;
 pub mod winamp;
@@ -39,6 +40,7 @@ use crate::theme::{self, Icon};
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let ctx = &ctx;
+    touch::update(ctx);
     keys::handle(app, ctx);
     for path in winamp::dropped_skins(ctx) {
         app.actions.push(Action::InstallSkin(path));
@@ -94,6 +96,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     player_bar::show(app, ui);
     if app.lyrics_fullscreen.is_some() {
         lyrics::fullscreen(app, ui);
+    } else if narrow(ctx) {
+        // The page takes the whole width; the sidebar and the side panels
+        // cover it while they are open.
+        let room = ui.available_rect_before_wrap();
+        central(app, ui);
+        narrow_overlays(app, ctx, room);
     } else {
         if app.settings.sidebar_visible {
             sidebar::show(app, ui);
@@ -114,9 +122,82 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     dialogs::show(app, ctx);
     update::show(app, ctx);
     widgets::drag_ghost(ctx, &app.palette, app.locale);
-    toasts(app, ctx, theme::PLAYER_BAR_HEIGHT + 16.0);
+    toasts(app, ctx, player_bar::height(ctx) + 16.0);
     caption_buttons(ui, &app.palette, app.locale);
     fastframe_titlebar::resize(ui);
+}
+
+/// Whether the window is narrower than the smallest desktop window, such as
+/// on a phone: the sidebar becomes a drawer, the side panels cover the page
+/// instead of sharing its width, and the pages and the player bar stack
+/// what sits side by side in a wider window.
+pub(crate) fn narrow(ctx: &Context) -> bool {
+    ctx.content_rect().width() < crate::window::MAIN_MIN_SIZE[0]
+}
+
+/// The side panels of a narrow window, over `room`, the space above the
+/// player bar, and the drawer over everything.
+fn narrow_overlays(app: &mut App, ctx: &Context, room: Rect) {
+    if app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel {
+        overlay(ctx, "panel-overlay", egui::Order::Middle, room, |ui| {
+            if app.show_queue_panel {
+                queue::side_panel(app, ui);
+            } else if app.show_lyrics_panel {
+                lyrics::side_panel(app, ui);
+            } else {
+                friends::side_panel(app, ui);
+            }
+        });
+    }
+    if app.sidebar_drawer {
+        // The drawer leaves a strip of the page showing, dimmed, to tap
+        // to close it.
+        let screen = ctx.content_rect();
+        let drawer = Rect::from_min_size(
+            screen.min,
+            vec2((screen.width() - 56.0).min(360.0), screen.height()),
+        );
+        overlay(
+            ctx,
+            "sidebar-drawer",
+            egui::Order::Foreground,
+            screen,
+            |ui| {
+                ui.painter()
+                    .rect_filled(screen, 0.0, Color32::from_black_alpha(120));
+                if ui
+                    .interact(screen, ui.id().with("scrim"), egui::Sense::click())
+                    .clicked()
+                {
+                    app.actions.push(Action::ToggleSidebar);
+                }
+                let mut drawer_ui = ui.new_child(egui::UiBuilder::new().max_rect(drawer));
+                drawer_ui.interact(drawer, drawer_ui.id().with("drawer"), egui::Sense::click());
+                sidebar::show(app, &mut drawer_ui);
+            },
+        );
+    }
+}
+
+/// Draws `add` in `rect` over the page, which none of its clicks, scrolls
+/// or hovers reach.
+fn overlay(
+    ctx: &Context,
+    id: &str,
+    order: egui::Order,
+    rect: Rect,
+    add: impl FnOnce(&mut egui::Ui),
+) {
+    egui::Area::new(Id::new(id))
+        .order(order)
+        .fixed_pos(rect.min)
+        .constrain(false)
+        .default_size(rect.size())
+        .show(ctx, |ui| {
+            ui.interact(rect, ui.id().with("under"), egui::Sense::click());
+            add(&mut ui.new_child(egui::UiBuilder::new().max_rect(rect)));
+            ui.expand_to_include_rect(rect);
+        });
 }
 
 /// The main window's narrowest width with these panels open: their least
@@ -144,7 +225,8 @@ pub(crate) const SIDEBAR_MIN_WIDTH: f32 = 210.0;
 /// than the panels' minimum, such as a portrait monitor, then holds the
 /// full-screen window without a minimum wider than itself (#783).
 fn keep_room_for_panels(app: &App, ctx: &Context) {
-    if crate::window::fixed_size() {
+    // A narrow window lays the panels over the page instead.
+    if crate::window::fixed_size() || narrow(ctx) {
         return;
     }
     let panels = app.lyrics_fullscreen.is_none();
@@ -174,21 +256,35 @@ pub(crate) struct PanelFit {
     /// Whether the room the page needs holds the panel under the width the
     /// person chose for it.
     pub yielding: bool,
+    /// Whether the panel has a handle to resize it.
+    pub resizable: bool,
 }
 
 /// Fit a side panel between `range` and the page beside it. The panel gives
-/// up width, down to its minimum, so the page keeps `room_for_page`, the
-/// least its top bar needs (#624). The width chosen for the panel stays in
-/// the settings and comes back once the window widens again.
+/// up width, down to its minimum, so the page keeps the least its top bar
+/// needs (#624), besides the `beside` points another panel takes. The width
+/// chosen for the panel stays in the settings and comes back once the window
+/// widens again.
 ///
-/// `room` is what the panel and everything after it share.
+/// In a narrow window the panel is drawn over the page instead, and fills
+/// all of `ui`'s width.
 pub(crate) fn yielding_panel(
-    ctx: &Context,
+    ui: &egui::Ui,
     id: &str,
     range: std::ops::RangeInclusive<f32>,
     chosen: f32,
-    room: f32,
+    beside: f32,
 ) -> PanelFit {
+    let ctx = ui.ctx();
+    if narrow(ctx) {
+        let width = ui.available_width();
+        return PanelFit {
+            range: width..=width,
+            yielding: true,
+            resizable: false,
+        };
+    }
+    let room = ui.available_width() - topbar::least_width(ctx) - beside;
     let (min, max) = range.into_inner();
     let max = max.min(room).max(min);
     let width = chosen.clamp(min, max);
@@ -207,6 +303,7 @@ pub(crate) fn yielding_panel(
     PanelFit {
         range: min..=max,
         yielding: max < chosen - 0.5,
+        resizable: true,
     }
 }
 
@@ -308,6 +405,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
         .frame(Frame::new().fill(palette.window))
         .show(ui, |ui| {
             let rect = ui.max_rect();
+            let padding = widgets::page_padding(ui.ctx()) as i8;
             let page = app.page().clone();
             let overview = matches!(
                 page,
@@ -347,6 +445,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
             }
             let page_key = page.encode();
             let mut area = egui::ScrollArea::vertical()
+                .scroll_source(touch::scroll_source(ui.ctx()))
                 .id_salt(("page", &page_key))
                 .auto_shrink([false, false]);
             if let Some((_, offset)) = app.restore_scroll.take().filter(|(at, _)| *at == page_key) {
@@ -355,8 +454,8 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
             let scroll = crate::autoscroll::show(ui, area, egui::Vec2b::new(false, true), |ui| {
                 Frame::new()
                     .inner_margin(Margin {
-                        left: widgets::PAGE_PADDING as i8,
-                        right: widgets::PAGE_PADDING as i8,
+                        left: padding,
+                        right: padding,
                         top: 4,
                         bottom: 48,
                     })
@@ -477,8 +576,8 @@ fn banner(
     let locale = app.locale;
     Frame::new()
         .outer_margin(Margin {
-            left: widgets::PAGE_PADDING as i8,
-            right: widgets::PAGE_PADDING as i8,
+            left: widgets::page_padding(ui.ctx()) as i8,
+            right: widgets::page_padding(ui.ctx()) as i8,
             top: 0,
             bottom: 8,
         })

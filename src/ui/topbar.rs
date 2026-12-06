@@ -198,13 +198,19 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
     let width = ui.available_width();
+    // A narrow window keeps the sidebar in a drawer this bar opens, and
+    // leaves Settings to the account menu and the mini player and MilkDrop
+    // to their shortcuts.
+    let narrow = super::narrow(ui.ctx());
+    let sidebar_visible = app.settings.sidebar_visible && !narrow;
+    let padding = super::widgets::page_padding(ui.ctx());
     let mut window_controls = super::window_controls_reservation(
         ui.ctx(),
         app.show_queue_panel || app.show_friends_panel,
         app.show_lyrics_panel,
         width,
     );
-    if !app.settings.sidebar_visible {
+    if !sidebar_visible {
         window_controls.topbar_top = window_controls
             .topbar_top
             .max(super::linux_left_controls_inset(ui.ctx()));
@@ -234,9 +240,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         vec2(width, content_height - top_padding),
         Layout::left_to_right(Align::Center),
         |ui| {
-            ui.add_space(super::widgets::PAGE_PADDING);
+            ui.add_space(padding);
             ui.spacing_mut().item_spacing.x = ITEM_SPACING;
-            if !app.settings.sidebar_visible {
+            if !sidebar_visible {
                 if nav_button(
                     ui,
                     &palette,
@@ -253,7 +259,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
                 ui.add_space(2.0);
             }
-            if !app.settings.sidebar_visible
+            if !sidebar_visible
+                && !narrow
                 && nav_button(ui, &palette, Icon::House, true, &gettext(locale, "Home")).clicked()
             {
                 app.actions.push(Action::Open(Page::Home));
@@ -328,7 +335,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     + badge_width(update_galley.as_ref(), UPDATE_BADGE_PADDING, labels)
             };
             let controls = RIGHT_CONTROLS_WIDTH
-                - if !app.visualizers_available() {
+                - if narrow {
+                    3.0 * (ICON_BUTTON_SIZE + ITEM_SPACING) + super::widgets::PAGE_PADDING - padding
+                } else if !app.visualizers_available() {
                     ICON_BUTTON_SIZE + ITEM_SPACING
                 } else {
                     0.0
@@ -412,7 +421,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(window_controls.topbar_width);
-                ui.add_space(super::widgets::PAGE_PADDING);
+                ui.add_space(padding);
                 // Account.
                 let (name, avatar) = app
                     .user
@@ -562,19 +571,21 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     ));
                 }
                 ui.add_space(4.0);
-                if theme::icon_button(
-                    ui,
-                    Icon::Settings,
-                    ICON_BUTTON_ICON,
-                    palette.secondary,
-                    palette.text,
-                    &gettext(locale, "Settings"),
-                )
-                .clicked()
+                if !narrow
+                    && theme::icon_button(
+                        ui,
+                        Icon::Settings,
+                        ICON_BUTTON_ICON,
+                        palette.secondary,
+                        palette.text,
+                        &gettext(locale, "Settings"),
+                    )
+                    .clicked()
                 {
                     app.actions.push(Action::Open(Page::Settings));
                 }
                 if app.visualizers_available()
+                    && !narrow
                     && theme::icon_button(
                         ui,
                         Icon::AudioLines,
@@ -594,18 +605,19 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 {
                     app.actions.push(Action::ToggleWinampMilkdrop);
                 }
-                if theme::icon_button(
-                    ui,
-                    Icon::Shrink,
-                    ICON_BUTTON_ICON,
-                    palette.secondary,
-                    palette.text,
-                    super::keys::platform_shortcut(
-                        &gettext(locale, "Mini player (Ctrl+M)"),
-                        &gettext(locale, "Mini player (Cmd+Shift+M)"),
-                    ),
-                )
-                .clicked()
+                if !narrow
+                    && theme::icon_button(
+                        ui,
+                        Icon::Shrink,
+                        ICON_BUTTON_ICON,
+                        palette.secondary,
+                        palette.text,
+                        super::keys::platform_shortcut(
+                            &gettext(locale, "Mini player (Ctrl+M)"),
+                            &gettext(locale, "Mini player (Cmd+Shift+M)"),
+                        ),
+                    )
+                    .clicked()
                 {
                     app.actions.push(Action::ToggleWinampWindow);
                 }

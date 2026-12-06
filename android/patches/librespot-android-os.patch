@@ -1,0 +1,14 @@
+--- a/core/src/config.rs
++++ b/core/src/config.rs
+@@ -11,7 +11,10 @@
+ // android or ios needs to be mocked, the `os_version` has to be set to a valid version.
+ // Otherwise, client-token or login5 requests will fail with a generic invalid-credential error.
+ /// See [std::env::consts::OS]
+-pub const OS: &str = std::env::consts::OS;
++// Spotifast for Android: Spotify's playback approval issues desktop tokens, which it only
++// accepts from a client that says it is a desktop one, so present Android as Linux, the
++// system the Soloist it plays beside is built for.
++pub const OS: &str = if cfg!(target_os = "android") { "linux" } else { std::env::consts::OS };
+ 
+ // valid versions for some os:
+ // 'android': 30

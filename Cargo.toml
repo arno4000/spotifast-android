@@ -33,8 +33,7 @@ notify = "9"
 keyring-core = "1"
 # The whole UI. glow keeps the binary and the dependency tree small; wgpu is
 # not needed for a 2D music client.
-# AccessKit connects egui's control names, states, and actions to native screen readers.
-eframe = { version = "0.36.2", default-features = false, features = ["accesskit", "glow", "default_fonts", "links", "wayland", "x11", "persistence"] }
+eframe = { version = "0.36.2", default-features = false, features = ["glow", "default_fonts", "links", "wayland", "x11", "persistence"] }
 egui = "0.36.2"
 egui_extras = { version = "0.36.2", features = ["image", "svg"] }
 # The shared foundation of Spotifast, ZapFast, RekordFlash and TonePush
@@ -202,10 +201,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
 ring = "0.17"
 base64 = "0.22"
-# Native asynchronous file selection on macOS, Windows and Linux desktop portals.
-rfd = "0.17.2"
 rand = "0.9"
-open = "5"
 percent-encoding = "2"
 urlencoding = "2"
 jiff = "0.2"
@@ -220,6 +216,28 @@ ctr = "0.9"
 # Tells a Soloist that has fully exited from one still dying (`soloist/mod.rs`).
 # Already in the tree through sysinfo and many others.
 libc = "0.2"
+
+# Desktop integrations Android has no counterpart for; src/android/ stands in.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# Native asynchronous file selection on macOS, Windows and Linux desktop portals.
+rfd = "0.17.2"
+open = "5"
+# AccessKit connects egui's control names, states, and actions to native screen
+# readers. On Android winit offers it only with GameActivity, not NativeActivity.
+eframe = { version = "0.36.2", default-features = false, features = ["accesskit"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# A plain NativeActivity hosts the app (src/android/): no Java beyond the
+# platform's own. eframe takes the activity winit hands `android_main`.
+eframe = { version = "0.36.2", default-features = false, features = ["android-native-activity"] }
+winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
+# Opens links with an intent (`opener.rs`). Already in the tree through
+# egui-winit, which opens egui's links with it.
+webbrowser = "1"
+# The media session's calls into Kotlin (android/now_playing.rs); the versions
+# webbrowser and android-activity already bring into the tree.
+jni = "0.22"
+ndk-context = "0.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The packaged Dock artwork also identifies unbundled Cargo runs.

@@ -1,5 +1,7 @@
 //! Optional, user-installed Spotify Soloist. Spotifast owns only the child it
 //! started, and keeps its files and credentials separate from librespot.
+#[cfg(target_os = "android")]
+mod android;
 mod audio;
 pub mod install;
 mod owned;
@@ -564,7 +566,7 @@ async fn process(player: Player<'_>, mut stopped: watch::Receiver<bool>) -> Resu
     } else {
         None
     };
-    let mut command = tokio::process::Command::new(build.path(root));
+    let mut command = install::command(&build.path(root));
     #[cfg(target_os = "linux")]
     if let Some(bridge) = &bridge {
         command.args(["--pipewire-device", &bridge.name]);

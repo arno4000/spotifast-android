@@ -13,3 +13,10 @@ docs/.bundle/
 /.cache/
 
 /dist/
+
+# Android port: generated native libraries, build outputs
+/android/soloist/out/
+/android/app/src/main/jniLibs/
+/android/app/build/
+/android/app/.gradle/
+/android/app/local.properties

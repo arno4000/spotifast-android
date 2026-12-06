@@ -17,6 +17,18 @@ pub const CARD_WIDTH: f32 = 172.0;
 pub const CARD_ART: f32 = CARD_WIDTH - 24.0;
 pub const CARD_GAP: f32 = 14.0;
 pub const PAGE_PADDING: f32 = 24.0;
+/// What a narrow window (`super::narrow`) keeps on either side of a page,
+/// enough for two cards in a row on a phone.
+const NARROW_PAGE_PADDING: f32 = 16.0;
+
+/// The space on either side of a page, and the top bar's ends.
+pub fn page_padding(ctx: &egui::Context) -> f32 {
+    if super::narrow(ctx) {
+        NARROW_PAGE_PADDING
+    } else {
+        PAGE_PADDING
+    }
+}
 
 /// Draws an image (or a placeholder) in a square.
 pub fn cover(
@@ -1619,6 +1631,22 @@ pub struct TrackRow<'a> {
 }
 
 /// Draw each credited artist separately so its Spotify id remains clickable.
+/// A link in a row or card that plays or opens when tapped itself. Under a
+/// finger the words stay plain text, so the whole row takes the tap and
+/// the long press for its menu; the menu still goes to the artist or album.
+fn inline_link(
+    ui: &mut Ui,
+    text: impl Into<String>,
+    font: egui::FontId,
+    color: Color32,
+) -> egui::Response {
+    if super::touch::active(ui.ctx()) {
+        theme::text(ui, text, font, color)
+    } else {
+        theme::link(ui, text, font, color)
+    }
+}
+
 pub(crate) fn artist_links(
     ui: &mut Ui,
     app: &mut App,
@@ -1640,7 +1668,7 @@ pub(crate) fn artist_links(
             ui.spacing_mut().item_spacing = spacing;
         }
         if let Some(id) = &artist.id {
-            if theme::link(ui, &artist.name, font.clone(), color).clicked() {
+            if inline_link(ui, &artist.name, font.clone(), color).clicked() {
                 app.actions.push(Action::Open(Page::Artist(id.clone())));
                 clicked = true;
             }
@@ -1758,7 +1786,8 @@ fn track_row_contents(
         theme::ROW_HEIGHT
     };
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(vec2(width, row_height), Sense::click_and_drag());
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(width, row_height), super::touch::draggable(ui.ctx()));
     let rect = rect.translate(vec2(0.0, row.shift));
     let unavailable = !app.row_playable(row.item);
     response.widget_info(|| {
@@ -1782,10 +1811,7 @@ fn track_row_contents(
         return (response, None);
     }
     // Start a sidebar drag only after egui's drag threshold.
-    if ui.is_enabled()
-        && row.item.is_track()
-        && response.drag_started_by(egui::PointerButton::Primary)
-    {
+    if ui.is_enabled() && row.item.is_track() && super::touch::drag_started(&response) {
         let items = dragged_items(row.item, row.picked, row.picked_songs);
         let source_playlist = match row.context {
             RowContext::Context {
@@ -2036,7 +2062,7 @@ fn track_row_contents(
                     );
                     let show_id = episode.show.as_ref().map(|show| show.id.clone());
                     let response =
-                        theme::link(&mut child, subtitle, theme::regular(13.0), subtitle_color);
+                        inline_link(&mut child, subtitle, theme::regular(13.0), subtitle_color);
                     if response.clicked()
                         && let Some(id) = show_id
                     {
@@ -2116,7 +2142,7 @@ fn track_row_contents(
                         .map(|show| show.name.clone())
                         .unwrap_or_default();
                     let show_id = episode.show.as_ref().map(|show| show.id.clone());
-                    let response = theme::link(ui, subtitle, theme::regular(12.5), subtitle_color);
+                    let response = inline_link(ui, subtitle, theme::regular(12.5), subtitle_color);
                     if response.clicked()
                         && let Some(id) = show_id
                     {
@@ -2160,7 +2186,7 @@ fn track_row_contents(
                     .layout(Layout::left_to_right(Align::Center)),
             );
             child.set_clip_rect(album_rect.intersect(ui.clip_rect()));
-            let response = theme::link(
+            let response = inline_link(
                 &mut child,
                 album.name.clone(),
                 theme::regular(13.0),
@@ -2235,6 +2261,10 @@ fn track_row_contents(
         x += cols.plays;
     }
 
+    // A finger has no hover to show the row's buttons with, and an
+    // invisible button would still take its tap.
+    let revealed = hovered || super::touch::active(ui.ctx());
+
     // Heart.
     if cols.heart > 0.0 {
         let saved = app.is_saved(row.item.uri());
@@ -2245,7 +2275,7 @@ fn track_row_contents(
                     .max_rect(heart_rect)
                     .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
             );
-            if !hovered
+            if !revealed
                 && saved != Some(true)
                 && !child.memory(|memory| memory.has_focus(child.next_auto_id()))
             {
@@ -2293,7 +2323,7 @@ fn track_row_contents(
                 .max_rect(more_rect)
                 .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
         );
-        if !hovered
+        if !revealed
             && !egui::Popup::is_id_open(ui.ctx(), menu_id)
             && !child.memory(|memory| memory.has_focus(child.next_auto_id()))
         {
@@ -2351,6 +2381,16 @@ fn track_row_contents(
             if is_current {
                 app.actions.push(Action::TogglePlay);
             } else {
+                app.actions.push(Action::PlayFromRow {
+                    context: row.context.clone(),
+                    uri: row.item.uri().to_string(),
+                    index: row.index as u32,
+                });
+            }
+        } else if !on_control && super::touch::tapped(&response) {
+            // A finger has no selection to make first: its tap is the
+            // mouse's double click.
+            if !unavailable {
                 app.actions.push(Action::PlayFromRow {
                     context: row.context.clone(),
                     uri: row.item.uri().to_string(),
@@ -3037,9 +3077,9 @@ pub fn linked_shelf(
 
 fn shelf_cards(ui: &mut Ui, id: &str, add_contents: impl FnOnce(&mut Ui)) {
     ui.add_space(4.0);
-    crate::autoscroll::show(
+    let output = crate::autoscroll::show(
         ui,
-        egui::ScrollArea::horizontal().id_salt(id),
+        super::touch::sideways(ui.ctx(), egui::ScrollArea::horizontal().id_salt(id)),
         egui::Vec2b::new(true, false),
         |ui| {
             ui.horizontal(|ui| {
@@ -3048,6 +3088,7 @@ fn shelf_cards(ui: &mut Ui, id: &str, add_contents: impl FnOnce(&mut Ui)) {
             });
         },
     );
+    super::touch::carry_sideways(ui.ctx(), &output);
     ui.add_space(12.0);
 }
 
@@ -3465,14 +3506,16 @@ pub fn chip_row(
     let row = ui
         .scope(|ui| {
             ui.style_mut().always_scroll_the_only_direction = true;
-            egui::ScrollArea::horizontal()
+            let area = egui::ScrollArea::horizontal()
                 .id_salt(id)
                 .animated(false)
                 .auto_shrink([false, true])
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(ui, |ui| {
-                    ui.horizontal(add_contents);
-                })
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+            let output = super::touch::sideways(ui.ctx(), area).show(ui, |ui| {
+                ui.horizontal(add_contents);
+            });
+            super::touch::carry_sideways(ui.ctx(), &output);
+            output
         })
         .inner;
     let rect = row.inner_rect;

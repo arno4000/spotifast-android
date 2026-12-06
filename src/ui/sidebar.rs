@@ -239,7 +239,7 @@ fn finish_entry_interaction(
     {
         app.actions.push(Action::PrepareTint(image.clone()));
     }
-    if !entry.ordering_key().is_empty() && response.drag_started_by(egui::PointerButton::Primary) {
+    if !entry.ordering_key().is_empty() && super::touch::drag_started(response) {
         egui::DragAndDrop::set_payload(
             ui.ctx(),
             DragEntry {
@@ -552,14 +552,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         0.0
     };
     let fit = super::yielding_panel(
-        ui.ctx(),
+        ui,
         "sidebar",
         super::SIDEBAR_MIN_WIDTH..=600.0,
         app.settings.sidebar_width,
-        ui.available_width() - super::topbar::least_width(ui.ctx()) - beside,
+        beside,
     );
     let panel = egui::Panel::left("sidebar")
-        .resizable(true)
+        .resizable(fit.resizable)
         .default_size(app.settings.sidebar_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
@@ -1387,6 +1387,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     crate::autoscroll::show(
         ui,
         egui::ScrollArea::vertical()
+            .scroll_source(super::touch::scroll_source(ui.ctx()))
             .id_salt("sidebar-list")
             .auto_shrink([false, false]),
         egui::Vec2b::new(false, true),
@@ -1440,7 +1441,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
             // Calculate drop positions from fixed row height because rows shift
             // before drawing.
             let list_top = ui.cursor().top();
-            let pointer = ui.ctx().pointer_latest_pos().filter(|pos| {
+            let pointer = super::touch::drop_pos(ui.ctx()).filter(|pos| {
                 ui.clip_rect().contains(*pos) && ui.rect_contains_pointer(ui.clip_rect())
             });
             // Tracks may drop on Liked Songs or playlists that take songs
@@ -1482,7 +1483,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                     entry.liked,
                     entry.folder.as_ref().map(|(id, _, _)| id),
                 ));
-                let response = ui.interact(rect, id, Sense::click_and_drag());
+                let response = ui.interact(rect, id, super::touch::draggable(ui.ctx()));
                 response.widget_info(|| {
                     egui::WidgetInfo::selected(
                         egui::WidgetType::Button,
@@ -1812,7 +1813,7 @@ fn library_grid(
     let current_page = app.page().clone();
     let layout = grid_layout(ui.available_width());
     let origin = ui.cursor().min;
-    let pointer = ui.ctx().pointer_latest_pos().filter(|pos| {
+    let pointer = super::touch::drop_pos(ui.ctx()).filter(|pos| {
         ui.clip_rect().contains(*pos)
             && ui.rect_contains_pointer(ui.clip_rect())
             && !grid_art.is_some_and(|art| art.contains(*pos))
@@ -1846,7 +1847,7 @@ fn library_grid(
                     let droppable = entry.liked || entry.editable;
                     let (rect, response) = ui.allocate_exact_size(
                         vec2(layout.card_width, layout.card_height),
-                        Sense::click_and_drag(),
+                        super::touch::draggable(ui.ctx()),
                     );
                     response.widget_info(|| {
                         egui::WidgetInfo::selected(

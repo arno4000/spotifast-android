@@ -53,7 +53,9 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui, data: &Prerelease) {
     let background = ui.painter().add(egui::Shape::Noop);
     let body_background = ui.painter().add(egui::Shape::Noop);
     let hero_top = ui.cursor().top() - 4.0;
-    let bounds = ui.max_rect().expand2(vec2(widgets::PAGE_PADDING, 0.0));
+    let bounds = ui
+        .max_rect()
+        .expand2(vec2(widgets::page_padding(ui.ctx()), 0.0));
     ui.add_space(48.0);
     let stacked = ui.available_width() < 480.0;
     let layout = if stacked {

@@ -43,11 +43,26 @@ pub(crate) fn end_tint_session(ctx: &egui::Context) {
     ctx.data_mut(|data| data.remove::<u64>(egui::Id::new(TINT_SESSION_ID)));
 }
 
+/// A narrow window's bar: what is playing on one row, the transport and
+/// the panels' buttons on the next.
+const NARROW_ROW: f32 = 64.0;
+const NARROW_HEIGHT: f32 = NARROW_ROW + 72.0;
+
+/// How tall the bar is: a narrow window (`super::narrow`) stacks it in two
+/// rows.
+pub fn height(ctx: &egui::Context) -> f32 {
+    if super::narrow(ctx) {
+        NARROW_HEIGHT
+    } else {
+        theme::PLAYER_BAR_HEIGHT
+    }
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let fill = eased_fill(ui.ctx(), palette.panel, app.now_playing_tint());
     egui::Panel::bottom("player-bar")
-        .exact_size(theme::PLAYER_BAR_HEIGHT)
+        .exact_size(height(ui.ctx()))
         .resizable(false)
         .show_separator_line(false)
         .frame(
@@ -92,6 +107,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 rect.top() + 0.5,
                 egui::Stroke::new(1.0, palette.outline),
             );
+            if super::narrow(ui.ctx()) {
+                narrow_rows(app, ui, rect, now.as_ref());
+                return;
+            }
             let width = rect.width();
             let side = (width * 0.3).clamp(200.0, 420.0);
             let cy = rect.center().y;
@@ -118,6 +137,38 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             let transport_right = center.center().x + transport_width() / 2.0;
             extras(app, &mut right_ui, now.as_ref(), transport_right);
         });
+}
+
+/// The bar in a narrow window: what is playing across the top row, and the
+/// transport under it between the devices and Listening activity buttons
+/// on its left and the queue and lyrics on its right. Volume and full
+/// screen lyrics are left to their keys and the lyrics panel.
+fn narrow_rows(app: &mut App, ui: &mut egui::Ui, rect: Rect, now: Option<&NowPlaying>) {
+    let top = Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + NARROW_ROW));
+    now_playing_block(app, ui, top, now);
+    let bottom = Rect::from_min_max(pos2(rect.left(), top.bottom()), rect.max);
+    transport(app, ui, now, bottom);
+    // Level with the transport's buttons, which sit 8 points above the
+    // middle of their row.
+    let side = (bottom.width() - transport_width()) / 2.0 - TRANSPORT_GAP;
+    let band = |left: f32, layout: Layout| {
+        let rect =
+            Rect::from_min_size(pos2(left, bottom.center().y - 8.0 - 15.0), vec2(side, 30.0));
+        UiBuilder::new().max_rect(rect).layout(layout)
+    };
+    let mut left = ui.new_child(band(bottom.left(), Layout::left_to_right(Align::Center)));
+    left.spacing_mut().item_spacing.x = 6.0;
+    devices_button(app, &mut left, now);
+    if left.available_width() >= 18.0 + theme::ICON_BUTTON_PAD {
+        friends_button(app, &mut left);
+    }
+    let mut right = ui.new_child(band(
+        bottom.right() - side,
+        Layout::right_to_left(Align::Center),
+    ));
+    right.spacing_mut().item_spacing.x = 6.0;
+    lyrics_button(app, &mut right);
+    queue_button(app, &mut right);
 }
 
 /// Draws the chosen spectrum or waveform of the song playing on this
@@ -461,7 +512,7 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
     );
     let song = app.now_playing_item();
     let drag_sense = if song.is_some() {
-        Sense::click_and_drag()
+        super::touch::draggable(ui.ctx())
     } else {
         Sense::click()
     };
@@ -479,7 +530,10 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
         pos2(cover_rect.right() - 10.0, cover_rect.top() + 10.0),
         Vec2::splat(18.0),
     );
-    let offer_expand = art_available && !app.settings.art_expanded && app.settings.sidebar_visible;
+    let offer_expand = art_available
+        && !app.settings.art_expanded
+        && app.settings.sidebar_visible
+        && !super::narrow(ui.ctx());
     let over_expand = offer_expand && ui.rect_contains_pointer(expand_rect);
     if cover_response.clicked() && !over_expand {
         if let Some(id) = &now.album_id {
@@ -569,9 +623,7 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
             }
         }
     });
-    if responses
-        .iter()
-        .any(|response| response.drag_started_by(egui::PointerButton::Primary))
+    if responses.iter().any(super::touch::drag_started)
         && let Some(item) = &song
     {
         egui::DragAndDrop::set_payload(
@@ -1035,6 +1087,21 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
         ));
     }
     ui.add_space(4.0);
+    devices_button(app, ui, now);
+    queue_button(app, ui);
+    lyrics_button(app, ui);
+    // The Listening activity button is the first to go in a narrow window,
+    // so it never crowds the transport.
+    let left = ui.min_rect().left() - ui.spacing().item_spacing.x - (18.0 + theme::ICON_BUTTON_PAD);
+    if left - transport_right >= TRANSPORT_GAP {
+        friends_button(app, ui);
+    }
+    stream_badge(app, ui, now, transport_right);
+}
+
+/// Opens the devices popup, in the colour and icon of where it plays.
+fn devices_button(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
+    let palette = app.palette;
     let remote = now.is_some_and(|now| !now.local) && !app.targets_own_soloist();
     // Playing elsewhere, the button shows that device's own icon.
     let icon = now
@@ -1059,6 +1126,11 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
     if devices.clicked() {
         app.actions.push(Action::ToggleDevicesPopup);
     }
+}
+
+/// Opens the queue, and queues a song dropped on it.
+fn queue_button(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
     let queue_open = app.show_queue_panel || matches!(app.page(), Page::Queue);
     let queue_button = theme::icon_button(
         ui,
@@ -1086,6 +1158,10 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
                 .collect(),
         });
     }
+}
+
+fn lyrics_button(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
     if theme::icon_button(
         ui,
         Icon::Mic,
@@ -1102,27 +1178,26 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
     {
         app.actions.push(Action::ToggleLyricsPanel);
     }
-    // The Listening activity button is the first to go in a narrow window,
-    // so it never crowds the transport.
-    let left = ui.min_rect().left() - ui.spacing().item_spacing.x - (18.0 + theme::ICON_BUTTON_PAD);
-    if left - transport_right >= TRANSPORT_GAP
-        && theme::icon_button(
-            ui,
-            Icon::Users,
-            18.0,
-            if app.show_friends_panel {
-                palette.accent
-            } else {
-                palette.secondary
-            },
-            palette.text,
-            &gettext(app.locale, "Listening activity"),
-        )
-        .clicked()
+}
+
+fn friends_button(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    if theme::icon_button(
+        ui,
+        Icon::Users,
+        18.0,
+        if app.show_friends_panel {
+            palette.accent
+        } else {
+            palette.secondary
+        },
+        palette.text,
+        &gettext(app.locale, "Listening activity"),
+    )
+    .clicked()
     {
         app.actions.push(Action::ToggleFriendsPanel);
     }
-    stream_badge(app, ui, now, transport_right);
 }
 
 fn stream_badge(app: &App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_right: f32) {

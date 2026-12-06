@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 use librespot_core::authentication::Credentials;
 use tokio::sync::{mpsc, watch};
 
+#[cfg(target_os = "android")]
+use crate::android::rfd;
 use crate::api::models::*;
 use crate::api::{
     AccountId, ApiClient, ApiError, ApiGateway, ApiSource, NetActivity, Operation, PlayRequest,

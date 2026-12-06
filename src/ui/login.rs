@@ -70,14 +70,23 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
             let waiting = connecting || matches!(app.auth, AuthStatus::WaitingForBrowser { .. });
             let steps = !waiting && show_steps(app, &ctx);
             // Two columns share what the window has beside the card's
-            // margins, down to the smallest main window.
-            let column = if steps {
+            // margins, down to the smallest main window. A narrower one
+            // stacks them in a card that spans it.
+            let narrow = super::narrow(&ctx);
+            let padding: i8 = if narrow { 20 } else { 36 };
+            let column = if narrow {
+                (rect.width() - 24.0 - 2.0 * f32::from(padding)).min(COLUMN)
+            } else if steps {
                 ((rect.width() - 120.0 - GUTTER) / 2.0).clamp(240.0, COLUMN)
             } else {
                 COLUMN
             };
-            let inner = if steps { column * 2.0 + GUTTER } else { COLUMN };
-            let card_width = inner + 72.0;
+            let inner = if steps && !narrow {
+                column * 2.0 + GUTTER
+            } else {
+                column
+            };
+            let card_width = inner + 2.0 * f32::from(padding);
             let proxy_id = egui::Id::new("login-proxy-open");
             let proxy_open = !soloist
                 && ui
@@ -97,7 +106,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
             // (#782). It only scrolls when the window is too short for it.
             let content_id = egui::Id::new("login-card-content");
             let content = ui.ctx().data(|data| data.get_temp::<f32>(content_id));
-            let card = card_rect(rect, card_width, card_height.min(room), content, room);
+            let card = card_rect(
+                rect,
+                card_width,
+                card_height.min(room),
+                content.map(|content| content + 2.0 * f32::from(padding) + 2.0),
+                room,
+            );
             let mut card_ui = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(card)
@@ -107,7 +122,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
                 .fill(palette.panel)
                 .stroke(Stroke::new(1.0, palette.outline))
                 .corner_radius(CornerRadius::same(theme::RADIUS + 8))
-                .inner_margin(Margin::same(36))
+                .inner_margin(Margin::same(padding))
                 .shadow(egui::epaint::Shadow {
                     offset: [0, 16],
                     blur: 48,
@@ -117,11 +132,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
                 .show(&mut card_ui, |ui| {
                     let scroll = egui::ScrollArea::vertical()
                         .id_salt("login-card-scroll")
-                        .max_height((card.height() - 72.0).max(0.0))
+                        .max_height((card.height() - 2.0 * f32::from(padding)).max(0.0))
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             ui.set_width(inner);
-                            if steps {
+                            if steps && narrow {
+                                sign_in_column(app, ui, connecting, Some(column));
+                                ui.add_space(GUTTER / 2.0);
+                                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                                    setup_steps(app, ui, column);
+                                });
+                            } else if steps {
                                 ui.horizontal_top(|ui| {
                                     ui.spacing_mut().item_spacing.x = 0.0;
                                     ui.allocate_ui_with_layout(
@@ -137,7 +158,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
                                     );
                                 });
                             } else {
-                                sign_in_column(app, ui, connecting, None);
+                                sign_in_column(app, ui, connecting, narrow.then_some(column));
                             }
                         });
                     let measured = scroll.content_size.y;
@@ -536,15 +557,10 @@ fn redirect_uri_row(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// The card: `base` tall around the window's centre, as it has always been,
-/// and extended downwards when the `content` it measured last frame needs
-/// more, up to the `room` the window has.
+/// and extended downwards when the card around the `content` it measured
+/// last frame needs more, up to the `room` the window has.
 fn card_rect(rect: Rect, width: f32, base: f32, content: Option<f32>, room: f32) -> Rect {
-    // The Frame's inner margin and its one-point stroke, above and below.
-    const MARGINS: f32 = 74.0;
-    let height = content
-        .map_or(base, |content| content + MARGINS)
-        .max(base)
-        .min(room);
+    let height = content.unwrap_or(base).max(base).min(room);
     // Past the room it would have, slide up rather than over the version line.
     let top = (rect.center().y - 20.0 - base / 2.0).min(rect.bottom() - 52.0 - height);
     Rect::from_min_size(

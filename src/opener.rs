@@ -9,9 +9,20 @@ use std::ffi::OsStr;
 use std::io;
 
 /// Opens a URL or a path in whatever the desktop uses for it.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 pub fn open(target: impl AsRef<OsStr>) -> io::Result<()> {
     open::that(target.as_ref())
+}
+
+/// Opens a web link in the default browser with an Android intent. Android
+/// has no folder to show, so a path is refused.
+#[cfg(target_os = "android")]
+pub fn open(target: impl AsRef<OsStr>) -> io::Result<()> {
+    let target = target
+        .as_ref()
+        .to_str()
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    webbrowser::open(target)
 }
 
 /// Opens a URL or a path in whatever the desktop uses for it.
