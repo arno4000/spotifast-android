@@ -442,6 +442,20 @@ EXPORT void freeifaddrs(struct ifaddrs *ifa) {
     }
 }
 
+/*
+ * Soloist announces itself over mDNS on every interface it is shown and puts their
+ * addresses in its records. A phone's mobile data interfaces (rmnet, ccmni, IMS tunnels)
+ * cannot carry Spotify Connect discovery, and an address from them sends the Spotify
+ * app looking in the wrong place: show only the local network ones (Wi-Fi, the phone's
+ * own hotspot, Ethernet) and loopback.
+ */
+static int local_network_iface(const char *name) {
+    static const char *const prefixes[] = { "lo", "wlan", "swlan", "ap", "eth", "softap" };
+    for (size_t i = 0; i < sizeof prefixes / sizeof *prefixes; i++)
+        if (strncmp(name, prefixes[i], strlen(prefixes[i])) == 0) return 1;
+    return 0;
+}
+
 EXPORT int getifaddrs(struct ifaddrs **out) {
     *out = NULL;
     int fd = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE);
@@ -487,6 +501,7 @@ EXPORT int getifaddrs(struct ifaddrs **out) {
             if (!nd) { failed = 1; done = 1; errno = ENOMEM; break; }
             if (label) snprintf(nd->name, sizeof nd->name, "%s", label);
             else if (!if_indextoname(m->ifa_index, nd->name)) snprintf(nd->name, sizeof nd->name, "if%u", m->ifa_index);
+            if (!local_network_iface(nd->name)) { free(nd); continue; }
             nd->ifa.ifa_name = nd->name;
             struct ifreq ifr;
             memset(&ifr, 0, sizeof ifr);
